@@ -1,6 +1,5 @@
 from google import genai
-import time
-from google.genai.errors import ServerError
+
 
 class TutorAgent:
     def __init__(self, api_key):
@@ -41,7 +40,38 @@ class TutorAgent:
         Supporting Notes (from the document):
         <relevant notes or say "No relevant notes found in the document">
         """
-        return self.client.models.generate_content(
+        response = self.client.models.generate_content(
             model=self.model,
             contents=evaluation_prompt
         )
+        return response
+
+    def generate_mcqs(self, pdf_text, num_questions=10):
+        prompt = f"""
+        From the following document, generate {num_questions} multiple-choice questions (MCQs)
+        to test student understanding.
+
+        Rules:
+        - Each question must have 4 options (A, B, C, D)
+        - Clearly mention the correct answer
+        - Use ONLY the document content
+        - Keep questions meaningful, not trivial
+
+        STRICT FORMAT:
+
+        Q1. Question text
+        A) option
+        B) option
+        C) option
+        D) option
+        Answer: B
+
+        Document:
+        {pdf_text}
+        """
+
+        response = self.client.models.generate_content(
+            model=self.model,
+            contents=prompt
+        )
+        return response.text
