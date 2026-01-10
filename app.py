@@ -5,8 +5,9 @@ import time
 from google.genai.errors import ServerError
 
 # Import modules
-from tools.pdf_utils import extract_pdf_sections  # updated function
+from tools.pdf_utils import extract_pdf_sections
 from agents.tutor_agent import TutorAgent
+from analytics.performance_charts import show_performance_charts
 
 # -------------------------
 # Setup
@@ -70,27 +71,31 @@ if uploaded_pdf:
     if "questions" not in st.session_state:
         with st.spinner("Extracting questions from sections..."):
             section_questions = {}
+
             for section, content_lines in sections.items():
                 text_block = "\n".join(content_lines)
                 questions = agent.extract_questions_per_section(text_block)
 
-                # -------------------------
-                # Filter out fake headers / empty lines
-                # -------------------------
                 filtered = [
                     q.strip() for q in questions
                     if len(q.strip()) > 5 and not q.lower().startswith("here are")
                 ]
                 section_questions[section] = filtered
 
-            # -------------------------
-            # Select questions intelligently
-            # -------------------------
+            # Select questions
             st.session_state.questions = agent.select_questions_proportionally(
                 section_questions,
                 max_questions=20
             )
             st.session_state.answers = {}
+
+            # 🔑 Question → Topic mapping (for analytics)
+            question_topic_map = {}
+            for section, qs in section_questions.items():
+                for q in qs:
+                    question_topic_map[q] = section
+
+            st.session_state.question_topics = question_topic_map
 
     # -------------------------
     # Tabs
@@ -103,41 +108,49 @@ if uploaded_pdf:
     with tab1:
         st.subheader("📝 Answer the Questions")
 
-        # Reconstruct full PDF text from sections
         pdf_text = "\n".join([line for lines in sections.values() for line in lines])
 
-        # Reset answers for first render
-        for question in st.session_state.questions:
-            if question not in st.session_state.answers:
-                st.session_state.answers[question] = ""
+        for q in st.session_state.questions:
+            if q not in st.session_state.answers:
+                st.session_state.answers[q] = ""
 
-        # Render each question + one text area per question
-        for i, question in enumerate(st.session_state.questions):
-            st.markdown(f"**Q{i+1}. {question}**")
-            st.session_state.answers[question] = st.text_area(
+        for i, q in enumerate(st.session_state.questions):
+            st.markdown(f"**Q{i+1}. {q}**")
+            st.session_state.answers[q] = st.text_area(
                 f"Your answer {i+1}",
-                value=st.session_state.answers.get(question, ""),
+                value=st.session_state.answers[q],
                 key=f"desc_{i}"
             )
 
-        # Evaluate answers
         if st.button("📊 Analyze My Answers"):
-            total_score, results = 0, []
+            total_score = 0
+            results = []
+            analytics_data = []
 
             with st.spinner("Evaluating..."):
                 for q, ans in st.session_state.answers.items():
                     if not ans.strip():
                         continue
+
+                    topic = st.session_state.question_topics.get(q, "General")
+
                     try:
                         res = agent.evaluate_answer(pdf_text, q, ans).text
                         results.append(res)
 
+                        score_value = 0
                         for line in res.splitlines():
                             if line.lower().startswith("score"):
                                 digits = "".join(filter(str.isdigit, line))
                                 if digits:
-                                    total_score += int(digits)
+                                    score_value = int(digits)
+                                    total_score += score_value
                                 break
+
+                        analytics_data.append({
+                            "topic": topic,
+                            "is_correct": score_value >= 50
+                        })
 
                     except ServerError:
                         st.warning("⚠️ AI busy. Retrying...")
@@ -145,6 +158,7 @@ if uploaded_pdf:
 
             if results:
                 st.success(f"🎯 Overall Performance: **{total_score // len(results)}%**")
+
                 for i, res in enumerate(results, 1):
                     st.markdown(f"### Question {i}")
                     parts = res.split("Supporting Notes")
@@ -153,66 +167,63 @@ if uploaded_pdf:
                         with st.expander("📚 Supporting Notes"):
                             st.write(parts[1])
 
+                st.divider()
+                st.subheader("📊 Descriptive Performance Analytics")
+                show_performance_charts(analytics_data)
+
     # ======================================================
     # TAB 2 — MCQ TEST
     # ======================================================
     with tab2:
         st.subheader("🧪 MCQ Test (Based on PDF)")
 
-        # Determine number of MCQs based on PDF length
         pdf_text = "\n".join([line for lines in sections.values() for line in lines])
         word_count = len(pdf_text.split())
         mcq_count = min(30, max(5, word_count // 300))
 
         if st.button("🎯 Generate MCQs"):
             with st.spinner("Generating MCQs..."):
-                try:
-                    mcq_text = agent.generate_mcqs(pdf_text, mcq_count)
-                    st.session_state.mcqs = parse_mcqs(mcq_text)
-                    st.session_state.mcq_answers = {}
-                except ServerError:
-                    st.error("⚠️ AI model is busy. Try again later.")
-                    time.sleep(2)
+                mcq_text = agent.generate_mcqs(pdf_text, mcq_count)
+                st.session_state.mcqs = parse_mcqs(mcq_text)
+                st.session_state.mcq_answers = {}
 
-        # -------------------------
-        # Show MCQs ONLY
-        # -------------------------
         if "mcqs" in st.session_state and st.session_state.mcqs:
-            for idx, mcq in enumerate(st.session_state.mcqs):
-                st.markdown(f"**Q{idx+1}. {mcq['question']}**")
+            for i, mcq in enumerate(st.session_state.mcqs):
+                st.markdown(f"**Q{i+1}. {mcq['question']}**")
 
                 choice = st.radio(
                     "Select an option:",
                     list(mcq["options"].keys()),
                     format_func=lambda x: f"{x}) {mcq['options'][x]}",
-                    key=f"mcq_{idx}",
+                    key=f"mcq_{i}",
                     index=None
                 )
-                st.session_state.mcq_answers[idx] = choice
+                st.session_state.mcq_answers[i] = choice
 
-            # -------------------------
-            # Validation
-            # -------------------------
-            all_answered = all(
-                st.session_state.mcq_answers.get(i) is not None
-                for i in range(len(st.session_state.mcqs))
-            )
-
-            if not all_answered:
-                st.warning("⚠️ Please answer all MCQs before submitting.")
-            else:
+            if all(st.session_state.mcq_answers.get(i) is not None for i in range(len(st.session_state.mcqs))):
                 if st.button("✅ Submit MCQ Test"):
                     score = 0
+                    analytics_data = []
+
                     st.subheader("📊 MCQ Results")
 
                     for i, mcq in enumerate(st.session_state.mcqs):
-                        if st.session_state.mcq_answers[i] == mcq["answer"]:
+                        is_correct = st.session_state.mcq_answers[i] == mcq["answer"]
+                        analytics_data.append({
+                            "topic": "MCQ",
+                            "is_correct": is_correct
+                        })
+
+                        if is_correct:
                             st.success(f"Q{i+1}: Correct ✅")
                             score += 1
                         else:
-                            st.error(
-                                f"Q{i+1}: Incorrect ❌ | Correct: {mcq['answer']}"
-                            )
+                            st.error(f"Q{i+1}: Incorrect ❌ | Correct: {mcq['answer']}")
 
                     st.divider()
                     st.markdown(f"### 🎯 Final Score: **{score} / {len(st.session_state.mcqs)}**")
+
+                    st.divider()
+                    show_performance_charts(analytics_data)
+            else:
+                st.warning("⚠️ Please answer all MCQs before submitting.")
