@@ -1,11 +1,17 @@
 import streamlit as st
 import pandas as pd
+import matplotlib.pyplot as plt
 
-def show_performance_charts(analysis_results):
+
+# =====================================================
+# DESCRIPTIVE ANALYTICS
+# =====================================================
+def show_descriptive_charts(analysis_results):
     """
-    analysis_results: list of dicts
+    analysis_results:
     [
-      {"topic": "Networking", "is_correct": True},
+      {"topic": "Networking", "score": 65},
+      {"topic": "OSI Model", "score": 40},
       ...
     ]
     """
@@ -13,33 +19,90 @@ def show_performance_charts(analysis_results):
     df = pd.DataFrame(analysis_results)
 
     if df.empty:
-        st.warning("No data available for analytics")
+        st.warning("No descriptive analytics data available")
         return
 
     # ------------------------
-    # Overall Performance Pie
+    # Overall Descriptive Performance (AVG SCORE PIE)
     # ------------------------
+    avg_score = df["score"].mean()
+    remaining = 100 - avg_score
+
+    st.subheader("📊 Overall Descriptive Performance")
+
+    fig, ax = plt.subplots()
+    ax.pie(
+        [avg_score, remaining],
+        labels=["Achieved", "Remaining"],
+        autopct="%1.1f%%",
+        startangle=90
+    )
+    ax.axis("equal")
+
+    st.pyplot(fig)
+
+    st.metric("Overall Performance (%)", f"{avg_score:.1f}%")
+
+    # ------------------------
+    # Topic-wise Average Score
+    # ------------------------
+    topic_avg = df.groupby("topic")["score"].mean().sort_values(ascending=False)
+
+    st.subheader("📈 Topic-wise Average Score (%)")
+    st.bar_chart(topic_avg)
+
+    # ------------------------
+    # Score Distribution
+    # ------------------------
+    st.subheader("📉 Score Distribution")
+
+    fig, ax = plt.subplots()
+    ax.hist(df["score"], bins=5)
+    ax.set_xlabel("Score (%)")
+    ax.set_ylabel("Number of Questions")
+
+    st.pyplot(fig)
+
+
+# =====================================================
+# MCQ ANALYTICS
+# =====================================================
+def show_mcq_charts(analysis_results):
+    """
+    analysis_results:
+    [
+      {"topic": "MCQ", "is_correct": True},
+      ...
+    ]
+    """
+
+    df = pd.DataFrame(analysis_results)
+
+    if df.empty:
+        st.warning("No MCQ analytics data available")
+        return
+
     correct = df["is_correct"].sum()
     wrong = len(df) - correct
 
-    pie_data = pd.DataFrame({
-        "Result": ["Correct", "Wrong"],
-        "Count": [correct, wrong]
-    })
+    # ------------------------
+    # Accuracy Pie Chart
+    # ------------------------
+    st.subheader("📊 MCQ Accuracy")
 
-    st.subheader("📊 Overall Performance")
-    st.pyplot(
-        pie_data.set_index("Result").plot.pie(
-            y="Count",
-            autopct="%1.1f%%",
-            legend=False
-        ).figure
+    fig, ax = plt.subplots()
+    ax.pie(
+        [correct, wrong],
+        labels=["Correct", "Wrong"],
+        autopct="%1.1f%%",
+        startangle=90
     )
+    ax.axis("equal")
+
+    st.pyplot(fig)
 
     # ------------------------
-    # Topic-wise Bar Chart
+    # Accuracy %
     # ------------------------
-    topic_score = df.groupby("topic")["is_correct"].mean() * 100
-
-    st.subheader("📈 Topic-wise Accuracy (%)")
-    st.bar_chart(topic_score)
+    accuracy = (correct / len(df)) * 100
+    st.metric("Accuracy (%)", f"{accuracy:.1f}%")
