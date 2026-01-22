@@ -1,137 +1,165 @@
+"""
+Main Streamlit Application
+PDF Analysis and Evaluation Tool with AI-powered question generation and chatbot
+"""
+
 import streamlit as st
-from dotenv import load_dotenv
-import os
 import time
-import hashlib
-from google.genai.errors import ServerError
 
 # Import modules
 from tools.pdf_utils import extract_pdf_sections
 from agents.tutor_agent import TutorAgent
 from analytics.performance_charts import show_descriptive_charts, show_mcq_charts
+from ui.floating_chatbot import floating_chatbot
+from ui.styles import apply_styles
+from ui.components import (
+    render_header,
+    render_features,
+    render_upload_section,
+    render_success_message,
+    render_error_message
+)
+from config import (
+    GEMINI_API_KEY,
+    SESSION_KEYS,
+    init_session_state,
+    get_session_value,
+    set_session_value
+)
+from utils.helpers import (
+    get_file_hash,
+    parse_mcqs
+)
 
-# -------------------------
-# Setup
-# -------------------------
-load_dotenv()
-API_KEY = os.getenv("GOOGLE_API_KEY")
-agent = TutorAgent(api_key=API_KEY)
+# ========================
+# Page Configuration
+# ========================
+st.set_page_config(
+    page_title="AI Evaluation Tutor",
+    layout="wide",
+    initial_sidebar_state="expanded",
+    menu_items={"About": "AI-powered PDF Analysis & Evaluation Tool"}
+)
 
-st.set_page_config(page_title="AI Evaluator", layout="centered")
-st.title("📘 AI Evaluation Tutor")
-st.write("Upload **any PDF**, answer questions, and get **AI-based evaluation**.")
+# ========================
+# Initialize
+# ========================
+apply_styles()
+init_session_state()
 
-# -------------------------
-# Session State Init
-# -------------------------
-for key in [
-    "sections",
-    "questions",
-    "answers",
-    "question_topics",
-    "mcqs",
-    "mcq_answers",
-    "pdf_hash",
-    "mcq_submitted",
-]:
-    if key not in st.session_state:
-        st.session_state[key] = None
-st.session_state.mcq_submitted = st.session_state.mcq_submitted or False
+# Initialize Agent
+agent = TutorAgent(api_key=GEMINI_API_KEY)
 
+# ========================
+# Header Section
+# ========================
+render_header()
+render_features()
 
-# -------------------------
-# Helpers
-# -------------------------
-def get_file_hash(file):
-    return hashlib.md5(file.getvalue()).hexdigest()
+# ========================
+# Upload Section
+# ========================
+st.markdown("<br>", unsafe_allow_html=True)
+st.markdown("""
+    <div class="upload-section">
+        <h2 style="color: #1e88e5; margin-top: 0;">📄 Upload Your PDF Document</h2>
+        <p style="color: #666;">Drop your PDF here or click to browse</p>
+    </div>
+""", unsafe_allow_html=True)
 
-
-@st.cache_data(show_spinner="Analyzing PDF...")
-def extract_sections_cached(file):
-    return extract_pdf_sections(file)
-
-
-def parse_mcqs(mcq_text):
-    questions = []
-    blocks = mcq_text.split("Q")
-
-    for block in blocks:
-        if not block.strip():
-            continue
-
-        lines = block.strip().splitlines()
-        question = lines[0]
-        options = {}
-        correct = None
-
-        for line in lines[1:]:
-            if line.startswith(("A)", "B)", "C)", "D)")):
-                options[line[0]] = line[3:].strip()
-            elif line.lower().startswith("answer"):
-                correct = line.split(":")[1].strip()
-
-        if options and correct:
-            questions.append(
-                {"question": question, "options": options, "answer": correct}
-            )
-
-    return questions
-
-
-# -------------------------
-# Upload PDF
-# -------------------------
-uploaded_pdf = st.file_uploader("📤 Upload a PDF", type=["pdf"])
+uploaded_pdf = render_upload_section()
 
 if uploaded_pdf:
-    file_hash = get_file_hash(uploaded_pdf)
+    # Show upload progress
+    progress_bar = st.progress(0)
+    status_text = st.empty()
+    
+    status_text.text("Processing your PDF...")
+    progress_bar.progress(20)
+    
+    agent.knowledge.ingest_pdf(uploaded_pdf)
+    progress_bar.progress(40)
+    
+    # Mark knowledge as ready for chatbot
+    st.session_state.knowledge_ready = True
+    
+    set_session_value(SESSION_KEYS['uploaded_file'], uploaded_pdf)
+    file_hash = get_file_hash(uploaded_pdf.getvalue())
 
     # Reset state if PDF changes
-    if st.session_state.pdf_hash != file_hash:
-        st.session_state.pdf_hash = file_hash
-        st.session_state.questions = None
-        st.session_state.answers = {}
-        st.session_state.question_topics = None
-        st.session_state.mcqs = None
-        st.session_state.mcq_answers = {}
-        st.session_state.mcq_submitted = False
+    if get_session_value(SESSION_KEYS['file_hash']) != file_hash:
+        set_session_value(SESSION_KEYS['file_hash'], file_hash)
+        set_session_value('questions', None)
+        set_session_value('answers', {})
+        set_session_value('question_topics', None)
+        set_session_value('mcqs', None)
+        set_session_value('mcq_answers', {})
+        set_session_value('mcq_submitted', False)
 
-    st.success("PDF uploaded successfully!")
+    progress_bar.progress(100)
+    status_text.empty()
+    progress_bar.empty()
+    
+    # Success message with file info
+    render_success_message(uploaded_pdf.name)
 
-    # -------------------------
-    # Extract sections (cached)
-    # -------------------------
+    # ========================
+    # Content Analysis
+    # ========================
+    st.markdown("<br>", unsafe_allow_html=True)
+    
+    @st.cache_data(show_spinner="Analyzing PDF...")
+    def extract_sections_cached(file):
+        return extract_pdf_sections(file)
+    
+    # Extract sections
     sections = extract_sections_cached(uploaded_pdf)
-    st.session_state.sections = sections
+    set_session_value('sections', sections)
     pdf_text = "\n".join([line for lines in sections.values() for line in lines])
 
-    # -------------------------
-    # Button-controlled descriptive question extraction
-    # -------------------------
-    if st.session_state.questions is None:
-        if st.button("🧠 Extract & Generate Questions"):
-            with st.spinner("Analyzing PDF... (Adhering to API Rate Limits)"):
-                section_questions = {}
+    # Create two columns for better layout
+    col1, col2 = st.columns([2, 1])
+    
+    with col2:
+        st.markdown(f"""
+            <div class="card">
+                <h3 style="color: #1e88e5; margin-top: 0;">Document Stats</h3>
+                <p><strong>Sections:</strong> {len(sections)}</p>
+                <p><strong>Content Lines:</strong> {sum(len(v) for v in sections.values())}</p>
+                <p><strong>Words:</strong> {len(pdf_text.split()):,}</p>
+            </div>
+        """, unsafe_allow_html=True)
 
-                # We iterate through sections but add a small delay to prevent 429 errors
-                for i, (section, content_lines) in enumerate(sections.items()):
-                    text_block = "\n".join(content_lines)
-                    try:
-                        # Extract/Generate questions
-                        questions = agent.get_comprehensive_questions(text_block)
+    # ========================
+    # Question Extraction
+    # ========================
+    with col1:
+        if get_session_value('questions') is None:
+            st.markdown("""
+                <div class="card">
+                    <h3 style="color: #1e88e5; margin-top: 0;">Generate Questions</h3>
+                    <p style="color: #666; margin-bottom: 15px;">Extract AI-generated questions from your PDF to create an interactive learning experience.</p>
+                </div>
+            """, unsafe_allow_html=True)
+            
+            if st.button("Extract & Generate Questions", use_container_width=True):
+                with st.spinner("Analyzing PDF... (Respecting API Rate Limits)"):
+                    section_questions = {}
 
-                        # IMPORTANT: Wait 4-6 seconds between section requests to respect free-tier limits
-                        if len(sections) > 1:
-                            time.sleep(6)
+                    for i, (section, content_lines) in enumerate(sections.items()):
+                        text_block = "\n".join(content_lines)
+                        try:
+                            questions = agent.get_comprehensive_questions(text_block)
 
-                    except Exception as e:
-                        if "429" in str(e):
-                            st.error(
-                                "⚠️ Rate limit reached. The app will use what it has extracted so far."
-                            )
-                        else:
-                            st.error(f"⚠️ Error: {str(e)}")
-                        break
+                            if len(sections) > 1:
+                                time.sleep(6)
+
+                        except Exception as e:
+                            if "429" in str(e):
+                                st.error("Rate limit reached. The app will use what it has extracted so far.")
+                            else:
+                                render_error_message(str(e))
+                            break
 
                     filtered = [
                         q.strip()
@@ -140,46 +168,62 @@ if uploaded_pdf:
                     ]
                     section_questions[section] = filtered
 
-                st.session_state.questions = agent.select_questions_proportionally(
-                    section_questions, max_questions=20
-                )
-                st.session_state.answers = {}
+                set_session_value('questions', agent.select_questions_proportionally(section_questions, max_questions=20))
+                set_session_value('answers', {})
 
                 topic_map = {}
                 for section, qs in section_questions.items():
                     for q in qs:
                         topic_map[q] = section
 
-                st.session_state.question_topics = topic_map
+                set_session_value('question_topics', topic_map)
                 st.rerun()
-
-    # -------------------------
-    # Tabs
-    # -------------------------
-    tab1, tab2 = st.tabs(["✍️ Descriptive Evaluation", "🧪 MCQ Test"])
+        else:
+            st.markdown(f"""
+                <div class="card card-success">
+                    <span class="badge badge-success">[READY] Done</span>
+                    <strong>Questions Generated!</strong>
+                    <br><small style="color: #666;">{len(get_session_value('questions'))} questions ready for evaluation</small>
+                </div>
+            """, unsafe_allow_html=True)
+    
+    # ========================
+    # Tabs Section
+    # ========================
+    st.markdown("<br>", unsafe_allow_html=True)
+    
+    tab1, tab2 = st.tabs(["Descriptive Evaluation", "MCQ Test"])
 
     # ======================================================
-    # TAB 1 — DESCRIPTIVE
+    # TAB 1 — Descriptive
     # ======================================================
     with tab1:
-        if st.session_state.questions:
-            st.subheader("📝 Answer the Questions")
-            for q in st.session_state.questions:
-                st.session_state.answers.setdefault(q, "")
+        if get_session_value('questions'):
+            st.subheader("Answer the Questions")
+            
+            # Initialize answers dict if needed
+            answers_dict = get_session_value('answers') or {}
+            for q in get_session_value('questions'):
+                if q not in answers_dict:
+                    answers_dict[q] = ""
+            
+            set_session_value('answers', answers_dict)
 
-            for i, q in enumerate(st.session_state.questions):
+            for i, q in enumerate(get_session_value('questions')):
                 st.markdown(f"**Q{i + 1}. {q}**")
-                st.session_state.answers[q] = st.text_area(
+                current_answer = get_session_value('answers').get(q, "")
+                new_answer = st.text_area(
                     f"Your answer {i + 1}",
-                    value=st.session_state.answers[q],
+                    value=current_answer,
                     key=f"desc_{i}",
                 )
+                answers_dict[q] = new_answer
+                set_session_value('answers', answers_dict)
 
-            if st.button("📊 Analyze My Answers"):
-                # 1. Prepare the data for batch processing
+            if st.button("Analyze My Answers"):
                 qa_pairs = [
                     (q, ans)
-                    for q, ans in st.session_state.answers.items()
+                    for q, ans in get_session_value('answers').items()
                     if ans.strip()
                 ]
 
@@ -188,12 +232,7 @@ if uploaded_pdf:
                 else:
                     with st.spinner("Batch evaluating all answers (one API call)..."):
                         try:
-                            # 2. Single API Call
-                            batch_response = agent.evaluate_all_answers(
-                                pdf_text, qa_pairs
-                            )
-
-                            # 3. Split the response into individual results
+                            batch_response = agent.evaluate_all_answers(pdf_text, qa_pairs)
                             raw_results = batch_response.split("---ITEM")[1:]
 
                             results = []
@@ -208,7 +247,6 @@ if uploaded_pdf:
 
                                 results.append(clean_res)
 
-                                # Parse score for analytics
                                 score_value = 0
                                 for line in clean_res.splitlines():
                                     if "score" in line.lower():
@@ -218,20 +256,12 @@ if uploaded_pdf:
                                             total_score += score_value
                                         break
 
-                                # Find topic
                                 q_text = qa_pairs[i][0]
-                                topic = st.session_state.question_topics.get(
-                                    q_text, "General"
-                                )
-                                analytics_data.append(
-                                    {"topic": topic, "score": score_value}
-                                )
+                                topic = get_session_value('question_topics', {}).get(q_text, "General")
+                                analytics_data.append({"topic": topic, "score": score_value})
 
-                            # Display Results
                             if results:
-                                st.success(
-                                    f"🎯 Overall Performance: **{total_score // len(results)}%**"
-                                )
+                                st.success(f"🎯 Overall Performance: **{total_score // len(results)}%**")
 
                                 for i, res in enumerate(results, 1):
                                     st.markdown(f"### Question {i}")
@@ -245,93 +275,90 @@ if uploaded_pdf:
                                 show_descriptive_charts(analytics_data)
 
                         except Exception as e:
-                            st.error(f"⚠️ Evaluation Error: {str(e)}")
+                            render_error_message(f"Evaluation Error: {str(e)}")
         else:
             st.info("👆 Click **Extract & Generate Questions** first.")
 
     # ======================================================
-    # TAB 2 — MCQ TEST
+    # TAB 2 — MCQ Test
     # ======================================================
     with tab2:
-        st.subheader("🧪 MCQ Test (Based on PDF)")
+        st.subheader("MCQ Test (Based on PDF)")
 
         word_count = len(pdf_text.split())
         page_count = len(sections)
         expected_mcq_count = agent.estimate_mcq_count(pdf_text)
 
         st.info(
-            f"📊 Based on your PDF ({page_count} pages, {word_count:,} words), "
+            f"Based on your PDF ({page_count} pages, {word_count:,} words), "
             f"I'll generate **{expected_mcq_count} MCQs**."
         )
 
-        if st.button("🎯 Generate MCQs"):
+        if st.button("Generate MCQs"):
             with st.spinner("Generating MCQs..."):
                 try:
                     mcq_text = agent.generate_mcqs(pdf_text)
-                    st.session_state.mcqs = parse_mcqs(mcq_text)
-                    st.session_state.mcq_answers = {}
-                    st.session_state.mcq_submitted = False
+                    set_session_value('mcqs', parse_mcqs(mcq_text))
+                    set_session_value('mcq_answers', {})
+                    set_session_value('mcq_submitted', False)
 
-                    if st.session_state.mcqs:
-                        st.success(f"✅ Generated {len(st.session_state.mcqs)} MCQs!")
+                    if get_session_value('mcqs'):
+                        st.success(f"✅ Generated {len(get_session_value('mcqs'))} MCQs!")
                 except Exception as e:
-                    st.error(f"⚠️ Error generating MCQs: {str(e)}")
+                    render_error_message(f"Error generating MCQs: {str(e)}")
 
-        if st.session_state.mcqs:
-            for i, mcq in enumerate(st.session_state.mcqs):
+        if get_session_value('mcqs'):
+            mcq_answers = get_session_value('mcq_answers') or {}
+            
+            for i, mcq in enumerate(get_session_value('mcqs')):
                 st.markdown(f"**Q{i + 1}. {mcq['question']}**")
-                st.session_state.mcq_answers[i] = st.radio(
+                mcq_answers[i] = st.radio(
                     "Select an option:",
                     list(mcq["options"].keys()),
                     format_func=lambda x: f"{x}) {mcq['options'][x]}",
                     key=f"mcq_{i}",
                     index=None,
                 )
+                
+            set_session_value('mcq_answers', mcq_answers)
 
-            if st.button("✅ Submit MCQ Test"):
+            if st.button("Submit MCQ Test"):
                 if not all(
-                    st.session_state.mcq_answers.get(i) is not None
-                    for i in range(len(st.session_state.mcqs))
+                    get_session_value('mcq_answers', {}).get(i) is not None
+                    for i in range(len(get_session_value('mcqs')))
                 ):
-                    st.warning("⚠️ Please answer all MCQs before submitting.")
+                    st.warning("Please answer all MCQs before submitting.")
                 else:
-                    st.session_state.mcq_submitted = True
+                    set_session_value('mcq_submitted', True)
 
-            if st.session_state.mcq_submitted:
+            if get_session_value('mcq_submitted'):
                 score = 0
                 analytics_data = []
                 detailed_results = []
 
-                st.subheader("📊 MCQ Results")
-                for i, mcq in enumerate(st.session_state.mcqs):
-                    user_answer = st.session_state.mcq_answers[i]
+                st.subheader("MCQ Results")
+                for i, mcq in enumerate(get_session_value('mcqs')):
+                    user_answer = get_session_value('mcq_answers', {}).get(i)
                     correct_answer = mcq["answer"]
                     is_correct = user_answer == correct_answer
 
                     analytics_data.append({"topic": "MCQ", "is_correct": is_correct})
-                    detailed_results.append(
-                        {
-                            "question": mcq["question"],
-                            "user": user_answer,
-                            "correct": correct_answer,
-                            "options": mcq["options"],
-                            "is_correct": is_correct,
-                        }
-                    )
+                    detailed_results.append({
+                        "question": mcq["question"],
+                        "user": user_answer,
+                        "correct": correct_answer,
+                        "options": mcq["options"],
+                        "is_correct": is_correct,
+                    })
                     score += int(is_correct)
 
-                st.markdown(
-                    f"### 🎯 Final Score: **{score} / {len(st.session_state.mcqs)}**"
-                )
-                st.markdown(
-                    f"**Accuracy:** {int((score / len(st.session_state.mcqs)) * 100)}%"
-                )
+                st.markdown(f"### Final Score: **{score} / {len(get_session_value('mcqs'))}**")
+                st.markdown(f"**Accuracy:** {int((score / len(get_session_value('mcqs'))) * 100)}%")
 
                 st.divider()
-                st.subheader("✅ Correct Answers Review")
+                st.subheader("Correct Answers Review")
                 for i, item in enumerate(detailed_results, 1):
                     st.markdown(f"**Q{i}. {item['question']}**")
-
 
                     user_key = item.get("user")
                     correct_key = item.get("correct")
@@ -344,10 +371,19 @@ if uploaded_pdf:
                     correct_text = f"{correct_key}) {item['options'][correct_key]}"
 
                     if item["is_correct"]:
-                        st.success(f"✔ Your answer: {user_text}")
+                        st.success(f"Your answer: {user_text}")
                     else:
-                        st.error(f"✘ Your answer: {user_text}")
-                        st.success(f"✔ Correct answer: {correct_text}")
+                        st.error(f"Your answer: {user_text}")
+                        st.success(f"Correct answer: {correct_text}")
+                        
                 st.divider()
-                st.subheader("📊 MCQ Performance Analytics")
+                st.subheader("MCQ Performance Analytics")
                 show_mcq_charts(analytics_data)
+
+    # ========================
+    # Chatbot Section
+    # ========================
+    st.markdown("<br><hr>", unsafe_allow_html=True)
+    floating_chatbot(api_key=GEMINI_API_KEY)
+
+

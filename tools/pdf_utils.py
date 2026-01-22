@@ -102,3 +102,28 @@ def extract_pdf_sections(pdf_file) -> Dict[str, List[str]]:
     pdf_file.seek(0)
     
     return sections
+
+
+def extract_pdf_text(pdf_file) -> str:
+    """
+    Extract full text from PDF using PyMuPDF (fitz)
+    Returns a single string with all text
+    """
+    pdf_file.seek(0)
+    pdf_bytes = pdf_file.read()
+    
+    if len(pdf_bytes) == 0:
+        return ""
+    
+    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    full_text = ""
+    
+    for page_num in range(len(doc)):
+        page = doc.load_page(page_num)
+        text = page.get_text()
+        if text and text.strip():
+            full_text += text + "\n"
+    
+    doc.close()
+    pdf_file.seek(0)
+    return full_text

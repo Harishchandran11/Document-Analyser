@@ -1,11 +1,14 @@
 from google import genai
 import random
+from tools.knowledge_service import KnowledgeService
 
 
 class TutorAgent:
     def __init__(self, api_key):
-        self.client = genai.Client(api_key=api_key)
-        self.model = "gemini-2.5-flash"  
+        self.api_key = api_key
+        self.knowledge = KnowledgeService()
+        self.model = "gemini-2.5-flash"
+        self.client = genai.Client(api_key=self.api_key)
 
     # -------------------------------
     # Estimate MCQ count dynamically
@@ -52,8 +55,7 @@ class TutorAgent:
         """
 
         response = self.client.models.generate_content(
-            model=self.model,
-            contents=prompt
+            model=self.model, contents=prompt
         )
 
         return response.text
@@ -75,8 +77,7 @@ class TutorAgent:
         """
 
         response = self.client.models.generate_content(
-            model=self.model,
-            contents=prompt
+            model=self.model, contents=prompt
         )
 
         questions = [
@@ -137,8 +138,6 @@ class TutorAgent:
         """
 
         response = self.client.models.generate_content(
-            model=self.model,
-            contents=evaluation_prompt
+            model=self.model, contents=evaluation_prompt
         )
-
         return response.text

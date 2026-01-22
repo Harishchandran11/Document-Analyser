@@ -30,38 +30,36 @@ def show_descriptive_charts(analysis_results):
 
     st.subheader("📊 Overall Descriptive Performance")
 
-    fig, ax = plt.subplots()
-    ax.pie(
-        [avg_score, remaining],
-        labels=["Achieved", "Remaining"],
-        autopct="%1.1f%%",
-        startangle=90
-    )
-    ax.axis("equal")
+    col1, col2 = st.columns([1, 2])
 
-    st.pyplot(fig)
+    with col1:
+        fig, ax = plt.subplots(figsize=(5, 5))
+        ax.pie(
+            [avg_score, remaining],
+            labels=["Achieved", "Remaining"],
+            autopct="%1.1f%%",
+            startangle=90,
+        )
+        ax.axis("equal")
+        st.pyplot(fig, width="stretch")
+        st.metric("Overall Performance (%)", f"{avg_score:.1f}%")
 
-    st.metric("Overall Performance (%)", f"{avg_score:.1f}%")
+    with col2:
+        # Topic-wise Average Score
+        topic_avg = df.groupby("topic")["score"].mean().sort_values(ascending=False)
+        st.subheader("📈 Topics")
+        st.bar_chart(topic_avg, width="stretch", height=300)
 
-    # ------------------------
-    # Topic-wise Average Score
-    # ------------------------
-    topic_avg = df.groupby("topic")["score"].mean().sort_values(ascending=False)
-
-    st.subheader("📈 Topic-wise Average Score (%)")
-    st.bar_chart(topic_avg)
-
-    # ------------------------
     # Score Distribution
-    # ------------------------
     st.subheader("📉 Score Distribution")
+    col1, col2 = st.columns([1, 1])
 
-    fig, ax = plt.subplots()
-    ax.hist(df["score"], bins=5)
-    ax.set_xlabel("Score (%)")
-    ax.set_ylabel("Number of Questions")
-
-    st.pyplot(fig)
+    with col1:
+        fig, ax = plt.subplots(figsize=(5, 4))
+        ax.hist(df["score"], bins=5, color="skyblue", edgecolor="black")
+        ax.set_xlabel("Score (%)")
+        ax.set_ylabel("Number of Questions")
+        st.pyplot(fig, width="stretch")
 
 
 # =====================================================
@@ -85,24 +83,25 @@ def show_mcq_charts(analysis_results):
     correct = df["is_correct"].sum()
     wrong = len(df) - correct
 
-    # ------------------------
     # Accuracy Pie Chart
-    # ------------------------
     st.subheader("📊 MCQ Accuracy")
 
-    fig, ax = plt.subplots()
-    ax.pie(
-        [correct, wrong],
-        labels=["Correct", "Wrong"],
-        autopct="%1.1f%%",
-        startangle=90
-    )
-    ax.axis("equal")
+    col1, col2 = st.columns([1, 1])
 
-    st.pyplot(fig)
+    with col1:
+        fig, ax = plt.subplots(figsize=(5, 5))
+        ax.pie(
+            [correct, wrong],
+            labels=["Correct", "Wrong"],
+            autopct="%1.1f%%",
+            startangle=90,
+            colors=["#90EE90", "#FFB6C6"],
+        )
+        ax.axis("equal")
+        st.pyplot(fig, width="stretch")
 
-    # ------------------------
-    # Accuracy %
-    # ------------------------
-    accuracy = (correct / len(df)) * 100
-    st.metric("Accuracy (%)", f"{accuracy:.1f}%")
+    with col2:
+        # Accuracy %
+        accuracy = (correct / len(df)) * 100
+        st.metric("Accuracy", f"{accuracy:.1f}%", delta=f"{correct}/{len(df)} correct")
+        st.info(f"✓ Correct: {correct}\n✗ Wrong: {wrong}")
