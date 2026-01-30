@@ -34,15 +34,91 @@ class ChatbotAgent:
         if not self.chunks:
             return "❌ No knowledge loaded yet. Please upload a PDF first so I can help you learn from it!"
 
-        # Simple similarity search - find relevant chunks
-        relevant_chunks = self._search_chunks(user_message, k=3)
+        # Check if asking for summary/overview - use more chunks
+        if self._is_general_question_about_pdf(user_message):
+            # Use more chunks for general questions (up to 10 or all if less)
+            relevant_chunks = self._search_chunks(
+                user_message, k=min(10, len(self.chunks))
+            )
+            if not relevant_chunks and self.chunks:
+                # If no match, use first few chunks anyway for general questions
+                relevant_chunks = self.chunks[:5]
+        else:
+            # For specific questions, find most relevant chunks
+            relevant_chunks = self._search_chunks(user_message, k=3)
 
         if not relevant_chunks:
             return self._handle_no_match(user_message)
 
-        context = "\n".join(chunk["text"] for chunk in relevant_chunks)
+        context = "\n\n".join(chunk["text"] for chunk in relevant_chunks)
 
-        prompt = f"""
+        # Adjust prompt based on question type
+        if self._is_general_question_about_pdf(user_message):
+            # Check if asking for suggestions/recommendations
+            if any(
+                word in user_message.lower()
+                for word in [
+                    "suggest",
+                    "recommend",
+                    "learn more",
+                    "know more",
+                    "further",
+                ]
+            ):
+                prompt = f"""
+You are a friendly and helpful AI tutor assistant.
+
+The student has uploaded a PDF and wants suggestions or recommendations for learning more about the topic.
+
+Content from the PDF:
+{context}
+
+Student question:
+{user_message}
+
+Based on the PDF content, provide helpful suggestions such as:
+- Key concepts they should study deeper
+- Related topics mentioned in the PDF
+- Specific areas or chapters to focus on
+- Follow-up questions they could explore
+- Practical applications of the concepts
+
+Be specific and reference the actual content from the PDF.
+"""
+            # Check if asking to generate/create content
+            elif any(
+                word in user_message.lower()
+                for word in ["generate", "create", "make", "give me", "provide"]
+            ):
+                prompt = f"""
+You are a friendly and helpful AI tutor assistant.
+
+The student wants you to generate something based on the PDF content.
+
+Content from the PDF:
+{context}
+
+Student request:
+{user_message}
+
+Fulfill their request using the PDF content. Be creative and helpful.
+"""
+            else:
+                prompt = f"""
+You are a friendly and helpful AI tutor assistant.
+
+The student has uploaded a PDF and is asking a general question about its content.
+
+Content from the PDF:
+{context}
+
+Student question:
+{user_message}
+
+Provide a clear, comprehensive answer based on the content provided. If they're asking for a summary, synthesize the main points. If they're asking about a topic or subject, explain whether and how the PDF covers it.
+"""
+        else:
+            prompt = f"""
 You are a friendly and helpful AI tutor assistant.
 Be conversational, concise, student-friendly, and accurate.
 
@@ -52,7 +128,7 @@ Context from uploaded PDF:
 Student question:
 {user_message}
 
-Provide a clear and helpful answer based on the context provided.
+Provide a clear and helpful answer based on the context provided. If the context doesn't fully answer the question, say so and provide what information you can find.
 """
 
         response = self.client.models.generate_content(
@@ -60,6 +136,49 @@ Provide a clear and helpful answer based on the context provided.
         )
 
         return response.text
+
+    def _is_general_question_about_pdf(self, message):
+        """Detect if message is asking for summary/overview of the PDF"""
+        message_lower = message.lower().strip()
+
+        summary_keywords = [
+            "summary",
+            "summarize",
+            "summarise",
+            "overview",
+            "main point",
+            "what is this about",
+            "what does this cover",
+            "what topics",
+            "tell me about",
+            "what's in",
+            "content of",
+            "general idea",
+            "key point",
+            "main idea",
+            "gist",
+            "brief",
+            "outline",
+            "what is this pdf",
+            "what is this document",
+            "what is the pdf",
+            "is this about",
+            "is this related",
+            "does this cover",
+            "topic",
+            "subject matter",
+            "suggestion",
+            "recommend",
+            "learn more",
+            "know more",
+            "further reading",
+            "more about",
+            "generate",
+            "create",
+            "make",
+        ]
+
+        return any(keyword in message_lower for keyword in summary_keywords)
 
     def _is_general_conversation(self, message):
         """Detect if message is a greeting or general conversation"""
@@ -76,16 +195,14 @@ Provide a clear and helpful answer based on the context provided.
             "howdy",
         ]
 
-        capability_questions = [
-            "what can you do",
-            "what are you",
-            "who are you",
-            "help",
-            "how do you work",
-            "what is this",
-            "what can i do",
-            "capabilities",
-            "features",
+        # Only treat as capability question if NOT asking about PDF content
+        capability_patterns = [
+            ("what can you do", lambda m: "pdf" not in m and "document" not in m),
+            ("what are you", lambda m: "pdf" not in m and "document" not in m),
+            ("who are you", lambda m: True),
+            ("how do you work", lambda m: "pdf" not in m and "document" not in m),
+            ("capabilities", lambda m: "pdf" not in m),
+            ("features", lambda m: "pdf" not in m and len(m.split()) < 5),
         ]
 
         # Check for greetings
@@ -93,9 +210,9 @@ Provide a clear and helpful answer based on the context provided.
             if message_lower == greeting or message_lower.startswith(greeting + " "):
                 return True
 
-        # Check for capability questions
-        for question in capability_questions:
-            if question in message_lower:
+        # Check for capability questions (but not if asking about PDF content)
+        for pattern, condition in capability_patterns:
+            if pattern in message_lower and condition(message_lower):
                 return True
 
         return False
@@ -194,19 +311,69 @@ Or you can ask me:
 I'm here to help! 😊"""
 
     def _search_chunks(self, query, k=3):
-        """Simple string matching for relevant chunks"""
+        """Improved string matching for relevant chunks"""
         if not self.chunks:
             return []
 
-        query_words = set(query.lower().split())
+        # Remove common words that don't help with matching
+        stop_words = {
+            "a",
+            "an",
+            "the",
+            "is",
+            "are",
+            "was",
+            "were",
+            "in",
+            "on",
+            "at",
+            "to",
+            "for",
+            "of",
+            "with",
+            "this",
+            "that",
+            "these",
+            "those",
+            "give",
+            "me",
+            "please",
+            "using",
+            "use",
+            "simple",
+            "terms",
+            "term",
+        }
+
+        query_words = set(
+            word
+            for word in query.lower().split()
+            if word not in stop_words and len(word) > 2
+        )
         scored_chunks = []
 
         for chunk in self.chunks:
-            chunk_words = set(chunk["text"].lower().split())
-            # Calculate overlap
+            chunk_text_lower = chunk["text"].lower()
+            chunk_words = set(
+                word for word in chunk_text_lower.split() if len(word) > 2
+            )
+
+            # Calculate overlap score
             overlap = len(query_words & chunk_words)
-            if overlap > 0:
-                scored_chunks.append((chunk, overlap))
+
+            # Boost score for substring matches (partial word matching)
+            substring_matches = sum(
+                1 for qword in query_words if qword in chunk_text_lower
+            )
+
+            total_score = overlap * 2 + substring_matches
+
+            if total_score > 0:
+                scored_chunks.append((chunk, total_score))
+
+        # If no matches and we need chunks, return all chunks (for general questions)
+        if not scored_chunks and k >= len(self.chunks):
+            return self.chunks
 
         # Return top k by relevance
         scored_chunks.sort(key=lambda x: x[1], reverse=True)

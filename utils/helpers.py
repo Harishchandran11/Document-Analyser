@@ -4,6 +4,7 @@ Contains utility functions for the PDF Analyzer app
 """
 
 import hashlib
+import re
 from typing import List, Dict, Any
 
 
@@ -55,11 +56,11 @@ def parse_mcqs(mcq_text: str) -> List[Dict[str, Any]]:
                 elif line.startswith("D)"):
                     mcq_obj["options"]["D"] = line[3:].strip()
                 elif "Correct" in line or "Answer" in line:
-                    # Extract correct answer letter
-                    for letter in ["A", "B", "C", "D"]:
-                        if letter in line:
-                            mcq_obj["answer"] = letter
-                            break
+                    # Extract correct answer letter more precisely
+                    # Look for patterns like "Answer: B" or "Correct: B" or just "B"
+                    match = re.search(r"\b([A-D])\b", line)
+                    if match:
+                        mcq_obj["answer"] = match.group(1)
                 elif "Explanation" in line or "Reason" in line:
                     mcq_obj["explanation"] = line.split(":", 1)[-1].strip()
 

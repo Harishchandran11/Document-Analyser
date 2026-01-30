@@ -37,11 +37,11 @@ class TutorAgent:
 
         Rules:
         - Each question must have 4 options (A, B, C, D)
-        - Clearly mention the correct answer
+        - Clearly mention the correct answer using format "Answer: X" where X is one letter (A, B, C, or D)
         - Use ONLY the document content
         - Keep questions meaningful and exam-oriented
 
-        STRICT FORMAT:
+        STRICT FORMAT (follow exactly):
 
         Q1. Question text
         A) option
@@ -49,6 +49,13 @@ class TutorAgent:
         C) option
         D) option
         Answer: B
+
+        Q2. Question text
+        A) option
+        B) option
+        C) option
+        D) option
+        Answer: C
 
         Document:
         {pdf_text}
