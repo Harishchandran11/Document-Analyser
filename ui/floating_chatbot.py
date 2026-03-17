@@ -3,7 +3,7 @@ from agents.chatbot_agent import ChatbotAgent
 
 
 def floating_chatbot(api_key=None):
-    # Only activate after PDF upload
+    # Only activate after document upload
     if not st.session_state.get("knowledge_ready", False):
         return
 
@@ -27,7 +27,7 @@ def floating_chatbot(api_key=None):
         """
         <div class="card">
             <h3 style="color: #1e88e5; margin-top: 0;">💬 Tutor Chatbot</h3>
-            <p style="color: #6b7280; margin-bottom: 0;">Ask questions about your PDF content</p>
+            <p style="color: #6b7280; margin-bottom: 0;">Ask questions about your document content</p>
         </div>
     """,
         unsafe_allow_html=True,
@@ -95,7 +95,7 @@ def floating_chatbot(api_key=None):
             st.markdown(
                 """
                 <div style="text-align: center; color: #9ca3af; padding: 40px 20px;">
-                    <p style="font-size: 0.9em;">👋 Hello! Ask me anything about your PDF...</p>
+                    <p style="font-size: 0.9em;">👋 Hello! Ask me anything about your document...</p>
                 </div>
             """,
                 unsafe_allow_html=True,

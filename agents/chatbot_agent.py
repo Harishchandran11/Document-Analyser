@@ -30,12 +30,12 @@ class ChatbotAgent:
         if self._is_general_conversation(user_message):
             return self._handle_general_conversation(user_message)
 
-        # For PDF-related questions
+        # For document-related questions
         if not self.chunks:
-            return "❌ No knowledge loaded yet. Please upload a PDF first so I can help you learn from it!"
+            return "❌ No knowledge loaded yet. Please upload a document first so I can help you learn from it!"
 
         # Check if asking for summary/overview - use more chunks
-        if self._is_general_question_about_pdf(user_message):
+        if self._is_general_question_about_document(user_message):
             # Use more chunks for general questions (up to 10 or all if less)
             relevant_chunks = self._search_chunks(
                 user_message, k=min(10, len(self.chunks))
@@ -53,7 +53,7 @@ class ChatbotAgent:
         context = "\n\n".join(chunk["text"] for chunk in relevant_chunks)
 
         # Adjust prompt based on question type
-        if self._is_general_question_about_pdf(user_message):
+        if self._is_general_question_about_document(user_message):
             # Check if asking for suggestions/recommendations
             if any(
                 word in user_message.lower()
@@ -68,22 +68,22 @@ class ChatbotAgent:
                 prompt = f"""
 You are a friendly and helpful AI tutor assistant.
 
-The student has uploaded a PDF and wants suggestions or recommendations for learning more about the topic.
+The student has uploaded a document and wants suggestions or recommendations for learning more about the topic.
 
-Content from the PDF:
+Content from the document:
 {context}
 
 Student question:
 {user_message}
 
-Based on the PDF content, provide helpful suggestions such as:
+Based on the document content, provide helpful suggestions such as:
 - Key concepts they should study deeper
-- Related topics mentioned in the PDF
+- Related topics mentioned in the document
 - Specific areas or chapters to focus on
 - Follow-up questions they could explore
 - Practical applications of the concepts
 
-Be specific and reference the actual content from the PDF.
+Be specific and reference the actual content from the document.
 """
             # Check if asking to generate/create content
             elif any(
@@ -93,36 +93,36 @@ Be specific and reference the actual content from the PDF.
                 prompt = f"""
 You are a friendly and helpful AI tutor assistant.
 
-The student wants you to generate something based on the PDF content.
+The student wants you to generate something based on the document content.
 
-Content from the PDF:
+Content from the document:
 {context}
 
 Student request:
 {user_message}
 
-Fulfill their request using the PDF content. Be creative and helpful.
+Fulfill their request using the document content. Be creative and helpful.
 """
             else:
                 prompt = f"""
 You are a friendly and helpful AI tutor assistant.
 
-The student has uploaded a PDF and is asking a general question about its content.
+The student has uploaded a document and is asking a general question about its content.
 
-Content from the PDF:
+Content from the document:
 {context}
 
 Student question:
 {user_message}
 
-Provide a clear, comprehensive answer based on the content provided. If they're asking for a summary, synthesize the main points. If they're asking about a topic or subject, explain whether and how the PDF covers it.
+Provide a clear, comprehensive answer based on the content provided. If they're asking for a summary, synthesize the main points. If they're asking about a topic or subject, explain whether and how the document covers it.
 """
         else:
             prompt = f"""
 You are a friendly and helpful AI tutor assistant.
 Be conversational, concise, student-friendly, and accurate.
 
-Context from uploaded PDF:
+Context from uploaded document:
 {context}
 
 Student question:
@@ -137,8 +137,8 @@ Provide a clear and helpful answer based on the context provided. If the context
 
         return response.text
 
-    def _is_general_question_about_pdf(self, message):
-        """Detect if message is asking for summary/overview of the PDF"""
+    def _is_general_question_about_document(self, message):
+        """Detect if message is asking for summary/overview of the document"""
         message_lower = message.lower().strip()
 
         summary_keywords = [
@@ -195,7 +195,7 @@ Provide a clear and helpful answer based on the context provided. If the context
             "howdy",
         ]
 
-        # Only treat as capability question if NOT asking about PDF content
+        # Only treat as capability question if NOT asking about document content
         capability_patterns = [
             ("what can you do", lambda m: "pdf" not in m and "document" not in m),
             ("what are you", lambda m: "pdf" not in m and "document" not in m),
@@ -210,7 +210,7 @@ Provide a clear and helpful answer based on the context provided. If the context
             if message_lower == greeting or message_lower.startswith(greeting + " "):
                 return True
 
-        # Check for capability questions (but not if asking about PDF content)
+        # Check for capability questions (but not if asking about document content)
         for pattern, condition in capability_patterns:
             if pattern in message_lower and condition(message_lower):
                 return True
@@ -238,13 +238,13 @@ Provide a clear and helpful answer based on the context provided. If the context
                 return """👋 Hi there! I'm your AI Tutor Assistant.
 
 📚 **What I can do:**
-• Answer questions about your uploaded PDFs
+• Answer questions about your uploaded documents
 • Explain concepts from your study materials
 • Help you understand complex topics
 • Provide summaries and key points
 
 💡 **How to use me:**
-1. Upload a PDF document using the file uploader
+1. Upload a document using the file uploader
 2. Ask me anything about the content
 3. I'll search through the material and give you clear explanations
 
@@ -252,7 +252,7 @@ Provide a clear and helpful answer based on the context provided. If the context
 • "What is this document about?"
 • "Explain [concept] in simple terms"
 • "Summarize the main points"
-• "What does the PDF say about [topic]?"
+• "What does the document say about [topic]?"
 
 Ready to help you learn! What would you like to know?"""
 
@@ -269,17 +269,17 @@ Ready to help you learn! What would you like to know?"""
 
         for keyword in capability_keywords:
             if keyword in message_lower:
-                return """🤖 **I'm your AI-powered PDF Tutor!**
+                return """🤖 **I'm your AI-powered Document Tutor!**
 
 📋 **My capabilities:**
-• 📖 Read and understand PDF documents
+• 📖 Read and understand uploaded documents
 • 💬 Answer questions about the content
 • 🔍 Search through uploaded materials instantly
 • 📝 Explain concepts in simple, student-friendly language
 • 🎯 Provide relevant information based on your questions
 
 🚀 **How I work:**
-1. You upload a PDF document
+1. You upload a document
 2. I process and index the content
 3. You ask questions in natural language
 4. I find relevant information and explain it clearly
@@ -290,14 +290,14 @@ Ready to help you learn! What would you like to know?"""
 • Save time searching through documents
 • Learn at your own pace
 
-Upload a PDF and ask me anything about it!"""
+Upload a document and ask me anything about it!"""
 
         # Default friendly response
-        return "👋 Hello! I'm here to help you learn from your PDF documents. Upload a PDF and ask me questions about it!"
+        return "👋 Hello! I'm here to help you learn from your documents. Upload a document and ask me questions about it!"
 
     def _handle_no_match(self, user_message):
         """Handle when no relevant content is found"""
-        return f"""🤔 I couldn't find specific information about "{user_message}" in the uploaded PDF.
+        return f"""🤔 I couldn't find specific information about "{user_message}" in the uploaded document.
 
 💡 **Here's what you can try:**
 • Rephrase your question differently
@@ -305,7 +305,7 @@ Upload a PDF and ask me anything about it!"""
 • Check if your question is covered in the document
 
 Or you can ask me:
-• "What is this PDF about?"
+• "What is this document about?"
 • "What topics are covered?"
 
 I'm here to help! 😊"""

@@ -1,13 +1,13 @@
 """
 Main Streamlit Application
-PDF Analysis and Evaluation Tool with AI-powered question generation and chatbot
+Document Analysis and Evaluation Tool with AI-powered question generation and chatbot
 """
 
 import streamlit as st
 import time
 
 # Import modules
-from tools.pdf_utils import extract_pdf_sections
+from tools.pdf_utils import extract_document_sections
 from agents.tutor_agent import TutorAgent
 from analytics.performance_charts import show_descriptive_charts, show_mcq_charts
 from ui.floating_chatbot import floating_chatbot
@@ -35,7 +35,7 @@ st.set_page_config(
     page_title="AI Evaluation Tutor",
     layout="wide",
     initial_sidebar_state="expanded",
-    menu_items={"About": "AI-powered PDF Analysis & Evaluation Tool"},
+    menu_items={"About": "AI-powered Document Analysis & Evaluation Tool"},
 )
 
 # ========================
@@ -57,26 +57,26 @@ render_features()
 # Upload Section
 # ========================
 
-uploaded_pdf = render_upload_section()
+uploaded_document = render_upload_section()
 
-if uploaded_pdf:
+if uploaded_document:
     # Show upload progress
     progress_bar = st.progress(0)
     status_text = st.empty()
 
-    status_text.text("Processing your PDF...")
+    status_text.text("Processing your document...")
     progress_bar.progress(20)
 
-    agent.knowledge.ingest_pdf(uploaded_pdf)
+    agent.knowledge.ingest_document(uploaded_document)
     progress_bar.progress(40)
 
     # Mark knowledge as ready for chatbot
     st.session_state.knowledge_ready = True
 
-    set_session_value(SESSION_KEYS["uploaded_file"], uploaded_pdf)
-    file_hash = get_file_hash(uploaded_pdf.getvalue())
+    set_session_value(SESSION_KEYS["uploaded_file"], uploaded_document)
+    file_hash = get_file_hash(uploaded_document.getvalue())
 
-    # Reset state if PDF changes
+    # Reset state if file changes
     if get_session_value(SESSION_KEYS["file_hash"]) != file_hash:
         set_session_value(SESSION_KEYS["file_hash"], file_hash)
         set_session_value("questions", None)
@@ -91,21 +91,21 @@ if uploaded_pdf:
     progress_bar.empty()
 
     # Success message with file info
-    render_success_message(uploaded_pdf.name)
+    render_success_message(uploaded_document.name)
 
     # ========================
     # Content Analysis
     # ========================
     st.markdown("<br>", unsafe_allow_html=True)
 
-    @st.cache_data(show_spinner="Analyzing PDF...")
+    @st.cache_data(show_spinner="Analyzing document...")
     def extract_sections_cached(file):
-        return extract_pdf_sections(file)
+        return extract_document_sections(file)
 
     # Extract sections
-    sections = extract_sections_cached(uploaded_pdf)
+    sections = extract_sections_cached(uploaded_document)
     set_session_value("sections", sections)
-    pdf_text = "\n".join([line for lines in sections.values() for line in lines])
+    document_text = "\n".join([line for lines in sections.values() for line in lines])
 
     # Create two columns for better layout
     col1, col2 = st.columns([2, 1])
@@ -117,7 +117,7 @@ if uploaded_pdf:
                 <h3 style="color: #1e88e5; margin-top: 0;">Document Stats</h3>
                 <p><strong>Sections:</strong> {len(sections)}</p>
                 <p><strong>Content Lines:</strong> {sum(len(v) for v in sections.values())}</p>
-                <p><strong>Words:</strong> {len(pdf_text.split()):,}</p>
+                <p><strong>Words:</strong> {len(document_text.split()):,}</p>
             </div>
         """,
             unsafe_allow_html=True,
@@ -132,14 +132,14 @@ if uploaded_pdf:
                 """
                 <div class="card">
                     <h3 style="color: #1e88e5; margin-top: 0;">Generate Questions</h3>
-                    <p style="color: #666; margin-bottom: 15px;">Extract AI-generated questions from your PDF to create an interactive learning experience.</p>
+                    <p style="color: #666; margin-bottom: 15px;">Extract AI-generated questions from your uploaded document to create an interactive learning experience.</p>
                 </div>
             """,
                 unsafe_allow_html=True,
             )
 
             if st.button("Extract & Generate Questions", use_container_width=True):
-                with st.spinner("Analyzing PDF... (Respecting API Rate Limits)"):
+                with st.spinner("Analyzing document... (Respecting API Rate Limits)"):
                     section_questions = {}
 
                     for i, (section, content_lines) in enumerate(sections.items()):
@@ -239,7 +239,7 @@ if uploaded_pdf:
                     with st.spinner("Batch evaluating all answers (one API call)..."):
                         try:
                             batch_response = agent.evaluate_all_answers(
-                                pdf_text, qa_pairs
+                                document_text, qa_pairs
                             )
                             raw_results = batch_response.split("---ITEM")[1:]
 
@@ -297,21 +297,21 @@ if uploaded_pdf:
     # TAB 2 — MCQ Test
     # ======================================================
     with tab2:
-        st.subheader("MCQ Test (Based on PDF)")
+        st.subheader("MCQ Test (Based on Document)")
 
-        word_count = len(pdf_text.split())
+        word_count = len(document_text.split())
         page_count = len(sections)
-        expected_mcq_count = agent.estimate_mcq_count(pdf_text)
+        expected_mcq_count = agent.estimate_mcq_count(document_text)
 
         st.info(
-            f"Based on your PDF ({page_count} pages, {word_count:,} words), "
+            f"Based on your document ({page_count} sections, {word_count:,} words), "
             f"I'll generate **{expected_mcq_count} MCQs**."
         )
 
         if st.button("Generate MCQs"):
             with st.spinner("Generating MCQs..."):
                 try:
-                    mcq_text = agent.generate_mcqs(pdf_text)
+                    mcq_text = agent.generate_mcqs(document_text)
                     set_session_value("mcqs", parse_mcqs(mcq_text))
                     set_session_value("mcq_answers", {})
                     set_session_value("mcq_submitted", False)

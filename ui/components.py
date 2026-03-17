@@ -4,6 +4,7 @@ Contains reusable UI components for the Streamlit app
 """
 
 import streamlit as st
+from config import ALLOWED_FILE_TYPES
 
 
 def render_header():
@@ -11,8 +12,8 @@ def render_header():
     st.markdown(
         """
         <div class="header-main">
-            <h1>📊 PDF Evaluation tutor</h1>
-            <p>Intelligent PDF analysis with AI-powered question generation and evaluation</p>
+            <h1>📊 Document Evaluation Tutor</h1>
+            <p>Intelligent document analysis with AI-powered question generation and evaluation</p>
         </div>
     """,
         unsafe_allow_html=True,
@@ -26,8 +27,8 @@ def render_features():
         """
         <div class="feature-box">
             <div class="feature-item">
-                <h3>📄 PDF Upload</h3>
-                <p>Upload and analyze PDF documents quickly</p>
+                <h3>📄 Document Upload</h3>
+                <p>Upload and analyze your study documents quickly</p>
             </div>
             <div class="feature-item">
                 <h3>❓ Question Generation</h3>
@@ -35,7 +36,7 @@ def render_features():
             </div>
             <div class="feature-item">
                 <h3>🤖 AI Chat</h3>
-                <p>Chat with AI about your PDF content</p>
+                <p>Chat with AI about your document content</p>
             </div>
             <div class="feature-item">
                 <h3>📈 Evaluation</h3>
@@ -48,17 +49,17 @@ def render_features():
 
 
 def render_upload_section():
-    """Render the PDF upload interface"""
-    st.markdown("### Upload Your PDF")
+    """Render the document upload interface"""
+    st.markdown("### Upload Your Document")
 
     col1, col2 = st.columns([2, 1])
 
     with col1:
         uploaded_file = st.file_uploader(
-            "Choose a PDF file",
-            type="pdf",
-            key="pdf_uploader",
-            help="Select a PDF file to analyze",
+            "Choose a document",
+            type=ALLOWED_FILE_TYPES,
+            key="document_uploader",
+            help="Supported formats: PDF, TXT, MD, CSV, JSON, DOCX, PPTX, XLSX",
         )
 
     with col2:
@@ -80,7 +81,7 @@ def render_success_message(filename):
     )
 
 
-def render_loading_state(message="Processing your PDF..."):
+def render_loading_state(message="Processing your document..."):
     """Render loading state with spinner"""
     with st.spinner(message):
         return True

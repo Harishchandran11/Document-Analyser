@@ -18,7 +18,7 @@ MODEL_NAME = "gemini-2.5-flash"
 TEMPERATURE = 0.7
 MAX_TOKENS = 2048
 
-# PDF Processing Configuration
+# Document Processing Configuration
 PDF_CHUNK_SIZE = 500  # Words per chunk
 CHUNK_OVERLAP = 50  # Words overlapped between chunks
 
@@ -41,7 +41,7 @@ MAX_DISPLAY_LENGTH = 500
 PREVIEW_LENGTH = 200
 
 # File Configuration
-ALLOWED_FILE_TYPES = ["pdf"]
+ALLOWED_FILE_TYPES = ["pdf", "txt", "md", "csv", "json", "docx", "pptx", "xlsx"]
 MAX_FILE_SIZE_MB = 50  # Maximum file size in MB
 
 
